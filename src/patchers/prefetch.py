@@ -1,16 +1,15 @@
 """Neutralise PREFETCHW (0F 0D /1) inside a boot binary.
 
-Pentium 4 (Prescott) and the first-generation Socket 754 Athlon 64 do not
-implement PREFETCHW and raise #UD on it.  Both winload.exe and ntoskrnl.exe
-execute it, and the earliest occurrences run long before the kernel installs
-an exception handler -- the machine just resets, with no bugcheck, no dump and
-no bootlog entry.
+On CPUs that raise #UD for PREFETCHW, boot-time occurrences must be removed
+before an exception handler is available. Inspect each kernel and loader
+build: the Windows 8.1 loaders examined so far contain no occurrences.
 
 This is easy to miss when testing in a VM: QEMU decodes 0F 0D as a NOP
 regardless of CPUID, so everything looks fine while real hardware reboots.
 
-`0F 0D /1` is rewritten to a length-preserving `0F 1F /0` (a plain NOP).
-Neither instruction touches flags, so this is semantically free.
+Unprefixed `0F 0D /1` is rewritten to a length-preserving `0F 1F /0`.
+Prefixed instructions are replaced in full with single-byte NOPs, so no
+prefix can change the meaning of a replacement. Neither changes flags.
 
 Why verification matters
 ------------------------
@@ -25,12 +24,15 @@ default:
   1. collect trusted decode entry points -- PE entry point, exports and every
      .pdata RUNTIME_FUNCTION start;
   2. decode recursively with capstone, following direct call/jcc/jmp targets;
-  3. patch only candidates that were reached as an instruction start.
+  3. decode the containing instruction and patch only verified PREFETCHW,
+     including its prefixes. Returned RVAs point to the instruction start.
 
 If candidates exist but verification yields nothing, or capstone is missing,
 patching stops without changing the image. The old byte heuristic is available
 only through an explicit verify=False opt-out; it is not a safe fallback.
 """
+
+from bisect import bisect_right
 
 import pefile
 
@@ -165,12 +167,15 @@ def _candidates(raw, secs):
 
 
 def _verify(raw, pe, secs, candidates):
-    """Return the subset of candidates that are genuine instruction starts."""
+    """Return complete PREFETCHW starts, including any instruction prefixes."""
     entries = set()
     try:
         entries.add(pe.OPTIONAL_HEADER.AddressOfEntryPoint)
     except Exception:
         pass
+    # PE is opened with fast_load=True; exports are not populated implicitly.
+    pe.parse_data_directories(directories=[
+        pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"]])
     entries.update(_export_starts(pe))
     entries.update(_pdata_starts(raw, pe, secs))
     if not entries:
@@ -178,7 +183,30 @@ def _verify(raw, pe, secs, candidates):
     starts = _boundary_map(raw, pe, secs, entries)
     if not starts:
         return []
-    return [rva for rva in candidates if rva in starts]
+    ordered = sorted(starts)
+    md = Cs(CS_ARCH_X86, CS_MODE_64)
+    verified = set()
+    for candidate in candidates:
+        index = bisect_right(ordered, candidate) - 1
+        if index < 0:
+            continue
+        start = ordered[index]
+        if candidate - start > 12:
+            continue
+        off = _rva_to_off(secs, start)
+        if off is None:
+            continue
+        insn = next(md.disasm_lite(raw[off:off + 15], start, count=1), None)
+        if insn is None:
+            continue
+        address, size, mnemonic, _ = insn
+        if (mnemonic == "prefetchw" and address <= candidate < address + size
+                and any(s["chars"] & IMAGE_SCN_MEM_EXECUTE
+                        and s["va"] <= address
+                        and address + size <= s["va"] + s["rawsize"]
+                        for s in secs)):
+            verified.add(address)
+    return sorted(verified)
 
 
 def neutralize_prefetchw(data: bytearray, verify: bool = True) -> list:
@@ -191,6 +219,8 @@ def neutralize_prefetchw(data: bytearray, verify: bool = True) -> list:
     """
     pe = pefile.PE(data=bytes(data), fast_load=True)
     try:
+        if pe.FILE_HEADER.Machine != 0x8664:
+            raise ValueError("PREFETCHW patching requires an AMD64 PE image")
         secs = _sections(pe)
         raw = bytes(data)
         cands = _candidates(raw, secs)
@@ -208,7 +238,7 @@ def neutralize_prefetchw(data: bytearray, verify: bool = True) -> list:
                 if len(verified) != len(cands):
                     print(
                         "[*] prefetchw: %d candidate(s), %d verified as"
-                        " instructions (%d skipped as data/mid-instruction)."
+                        " instructions (%d candidates left unverified)."
                         % (len(cands), len(verified), len(cands) - len(verified))
                     )
             else:
@@ -233,13 +263,25 @@ def neutralize_prefetchw(data: bytearray, verify: bool = True) -> list:
                 if not inside:
                     verified.append(rva)
 
-        patched = []
+        # Prepare all replacements before writing so a decode failure cannot
+        # leave the caller with a partially modified buffer.
+        replacements = []
+        md = Cs(CS_ARCH_X86, CS_MODE_64) if verify else None
         for rva in verified:
             off = _rva_to_off(secs, rva)
-            modrm = data[off + 2]
-            data[off + 1] = 0x1F
-            data[off + 2] = modrm & 0xC7
-            patched.append(rva)
-        return patched
+            if verify:
+                insn = next(md.disasm_lite(raw[off:off + 15], rva, count=1), None)
+                if insn is None or insn[2] != "prefetchw":
+                    raise ValueError("Verified PREFETCHW no longer decodes")
+                size = insn[1]
+                if raw[off:off + 2] != b"\x0f\x0d":
+                    replacements.append((off, b"\x90" * size))
+                    continue
+            # Retain the existing compact NOP encoding for unprefixed sites
+            # and for the explicitly selected, unsafe legacy byte heuristic.
+            replacements.append((off + 1, bytes([0x1F, raw[off + 2] & 0xC7])))
+        for off, replacement in replacements:
+            data[off:off + len(replacement)] = replacement
+        return verified
     finally:
         pe.close()

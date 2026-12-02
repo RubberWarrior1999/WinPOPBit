@@ -25,6 +25,9 @@ While this sounds virtually impossible on the surface, the amount of WRMSRs and 
 
 ## Usage
 
+For PREFETCHW instruction verification, the rebuilt exception dispatcher and
+reproducible QEMU TCG tests, see [PREFETCHW correction](docs/PREFETCHW.md).
+
 ### 1. Build a Full Patched ISO (Recommended)
 > [!IMPORTANT]
 > Substitute `python winpopbit.py` with `winpopbit.exe` if running from a release build.

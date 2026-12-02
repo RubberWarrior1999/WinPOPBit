@@ -115,19 +115,37 @@ def _add_code_section(data, secs, payload, name=b".p4c", verbose=True):
     file_align = struct.unpack_from("<I", data, e0 + 24 + 36)[0]
     sect_align = struct.unpack_from("<I", data, e0 + 24 + 32)[0]
 
-    last = secs[-1]
-    new_va = (last["va"] + max(last["vsize"], last["rawsize"]) + sect_align - 1) \
+    hdr = table + nsec * 40
+    headers_size = struct.unpack_from("<I", data, e0 + 24 + 60)[0]
+    first_raw = min(s["raw"] for s in secs if s["rawsize"])
+    if (hdr + 40 > min(headers_size, first_raw)
+            or any(data[hdr:hdr + 40])):
+        raise ValueError("No unused PE header slot for a new code section")
+    # Avoid duplicate section names on an image that already has an addition.
+    existing_names = {s["name"] for s in secs}
+    if name.decode() in existing_names:
+        stem = name[:5]
+        suffix = 1
+        while (stem + str(suffix).encode()).decode() in existing_names:
+            suffix += 1
+        name = stem + str(suffix).encode()
+        if len(name) > 8:
+            raise ValueError("Cannot choose a unique code section name")
+
+    image_end = max(s["va"] + max(s["vsize"], s["rawsize"]) for s in secs)
+    new_va = (image_end + sect_align - 1) \
         & ~(sect_align - 1)
     raw_off = (len(data) + file_align - 1) & ~(file_align - 1)
     raw_size = (len(payload) + file_align - 1) & ~(file_align - 1)
     data.extend(b"\x00" * (raw_off + raw_size - len(data)))
     data[raw_off:raw_off + len(payload)] = payload
 
-    hdr = table + nsec * 40
     struct.pack_into("<8sIIIIIIHHI", data, hdr, name.ljust(8, b"\x00"),
                      len(payload), new_va, raw_size, raw_off, 0, 0, 0, 0,
                      0x60000020)
     struct.pack_into("<H", data, e0 + 6, nsec + 1)
+    code_size = struct.unpack_from("<I", data, e0 + 24 + 4)[0]
+    struct.pack_into("<I", data, e0 + 24 + 4, code_size + raw_size)
     size_of_image = new_va + ((len(payload) + sect_align - 1) // sect_align) * sect_align
     struct.pack_into("<I", data, e0 + 24 + 56, size_of_image)
     secs.append({"name": name.decode(), "va": new_va, "vsize": len(payload),
@@ -611,10 +629,23 @@ def patch_kernel_cx16_bytes(
                                       % (c["name"], c["rva"], c["len"], c["need"]))
                         break
             if len(picked) < len(wants):
-                print("    [-] not enough code caves")
-                return data, report
-            for (name, _), c in zip(wants, sorted(picked, key=lambda c: -c["need"])):
-                auto[name] = c["rva"]
+                # The decoder can outgrow every existing cave (Windows 8.1).
+                # Keep all unpinned blobs in one dedicated, resident section.
+                cursor = 0
+                layout = {}
+                for name, length in sorted(wants, key=lambda item: -item[1]):
+                    cursor = (cursor + 15) & ~15
+                    layout[name] = cursor
+                    cursor += length
+                base = _add_code_section(data, secs, b"\x00" * cursor,
+                                         verbose=verbose)
+                auto.update({name: base + offset for name, offset in layout.items()})
+                report["code_section_added"] = True
+            else:
+                # Match by size: the trampoline can be larger than the shim.
+                for (name, _), c in zip(sorted(wants, key=lambda item: -item[1]),
+                                        sorted(picked, key=lambda c: -c["need"])):
+                    auto[name] = c["rva"]
         shim_rva = shim_pin if shim_pin is not None else auto["shim"]
         tramp_rva = tramp_pin if tramp_pin is not None else auto["tramp"]
         lahf_rva = lahf_pin if lahf_pin is not None else auto["lahf"]
