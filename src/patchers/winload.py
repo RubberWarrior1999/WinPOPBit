@@ -9,7 +9,7 @@ def patch_winload_bytes(
     data: bytearray,
     patch_ci_filter: bool = True,
     patch_boot_options: bool = True,
-    verify_prefetchw: bool = False,
+    verify_prefetchw: bool = True,
 ) -> tuple:
     """
     Applies the winload Code Integrity (CI) and boot options bypass modifications:
@@ -116,6 +116,7 @@ def patch_winload_file(
     output_path: str = None,
     patch_ci_filter: bool = True,
     patch_boot_options: bool = True,
+    verify_prefetchw: bool = True,
     **kwargs,
 ) -> bool:
     """

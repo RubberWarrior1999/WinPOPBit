@@ -335,7 +335,7 @@ def patch_kernel_cx16_bytes(
     data: bytearray,
     exe_path: str = "",
     patch_prefetchw_flag: bool = True,
-    verify_prefetchw: bool = False,
+    verify_prefetchw: bool = True,
     emulate_cx16: bool = True,
     use_symbol_gates: bool = True,
     patch_cpu_features: bool = True,

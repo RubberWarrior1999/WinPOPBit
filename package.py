@@ -79,10 +79,10 @@ def find_python_38() -> str:
 
 def check_dependencies(python_exe: str):
     """
-    Ensures nuitka and pefile are installed in the target Python 3.8 environment.
+    Ensures build dependencies and the PREFETCHW decoder are installed.
     """
     missing = []
-    for pkg in ["nuitka", "pefile", "zstandard"]:
+    for pkg in ["nuitka", "pefile", "capstone", "zstandard"]:
         try:
             subprocess.run(
                 [python_exe, "-c", f"import {pkg}"],
@@ -120,6 +120,7 @@ def build_executable(python_exe: str, root_dir: Path, build_dir: Path) -> Path:
         "--onefile",
         "--assume-yes-for-downloads",
         "--include-package=pefile",
+        "--include-package=capstone",
         "--include-package=src",
         f"--output-dir={build_dir}",
         "--remove-output",

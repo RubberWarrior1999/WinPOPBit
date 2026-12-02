@@ -19,25 +19,23 @@ middle of other instructions.  On the Windows 10 1607 (14393) kernel a plain
 byte scan finds 616 candidates of which only 309 are real instructions;
 rewriting the other 307 makes the machine reboot immediately after the logo.
 
-Candidates are therefore checked against an instruction-boundary map when
-`verify` is enabled:
+Candidates are therefore checked against an instruction-boundary map by
+default:
 
   1. collect trusted decode entry points -- PE entry point, exports and every
      .pdata RUNTIME_FUNCTION start;
   2. decode recursively with capstone, following direct call/jcc/jmp targets;
   3. patch only candidates that were reached as an instruction start.
 
-If verification yields nothing (a stripped image, or one the map does not
-cover) the module falls back to the old heuristic so that winload.exe -- which
-only has one or two of these instructions and little unwind data -- is still
-patched.
+If candidates exist but verification yields nothing, or capstone is missing,
+patching stops without changing the image. The old byte heuristic is available
+only through an explicit verify=False opt-out; it is not a safe fallback.
 """
 
 import pefile
 
 try:
     from capstone import Cs, CS_ARCH_X86, CS_MODE_64
-    from capstone.x86 import X86_OP_IMM
     HAVE_CAPSTONE = True
 except ImportError:                                  # pragma: no cover
     HAVE_CAPSTONE = False
@@ -100,7 +98,6 @@ def _export_starts(pe):
 # ------------------------------------------------- instruction boundaries
 def _boundary_map(raw, pe, secs, entries):
     md = Cs(CS_ARCH_X86, CS_MODE_64)
-    md.detail = True
     starts = set()
     work = list(entries)
     seen = set()
@@ -108,24 +105,39 @@ def _boundary_map(raw, pe, secs, entries):
     while work and guard < 400000:
         guard += 1
         start = work.pop()
-        if start in seen:
+        if start in seen or start in starts:
             continue
         seen.add(start)
         off = _rva_to_off(secs, start)
         if off is None:
             continue
-        for insn in md.disasm(bytes(raw[off:off + 0x2000]), start):
-            starts.add(insn.address)
-            mn = insn.mnemonic
+        # Decode one instruction at a time: decoding the full 8 KiB window
+        # eagerly wastes most of the work when a RET or known block follows.
+        end = min(off + 0x2000, len(raw))
+        address = start
+        while off < end:
+            # Its branch/call targets were queued on the first visit.
+            if address in starts:
+                break
+            insn = next(md.disasm_lite(raw[off:min(off + 15, end)], address,
+                                      count=1), None)
+            if insn is None:
+                break
+            address, size, mn, operands = insn
+            starts.add(address)
             if mn in ("ret", "int3", "ud2", "hlt"):
                 break
-            if mn.startswith("j"):
-                if insn.operands and insn.operands[0].type == X86_OP_IMM:
-                    work.append(insn.operands[0].imm)
+            if mn.startswith("j") or mn == "call":
+                # Capstone prints an immediate target as an integer; register
+                # and memory operands cannot be parsed as one.
+                try:
+                    work.append(int(operands, 0))
+                except ValueError:
+                    pass
                 if mn == "jmp":
                     break
-            elif mn == "call" and insn.operands and insn.operands[0].type == X86_OP_IMM:
-                work.append(insn.operands[0].imm)
+            off += size
+            address += size
     return starts
 
 
@@ -169,22 +181,28 @@ def _verify(raw, pe, secs, candidates):
     return [rva for rva in candidates if rva in starts]
 
 
-def neutralize_prefetchw(data: bytearray, verify: bool = False) -> list:
+def neutralize_prefetchw(data: bytearray, verify: bool = True) -> list:
     """Rewrite PREFETCHW in the image.  Returns the patched RVAs.
 
-    verify=True  requires capstone and checks every candidate against an
-                 instruction-boundary map (recommended for ntoskrnl on builds
-                 where a plain scan is known to over-match, e.g. 14393).
-    verify=False keeps the original heuristic: skip candidates that sit inside
-                 a CALL/JMP rel32 displacement.
+    verify=True  requires capstone when candidates exist and checks them
+                 against an instruction-boundary map. An empty verification
+                 result raises ValueError; the image is left unchanged.
+    verify=False explicitly opts into the unsafe legacy byte heuristic.
     """
     pe = pefile.PE(data=bytes(data), fast_load=True)
     try:
         secs = _sections(pe)
         raw = bytes(data)
         cands = _candidates(raw, secs)
+        if not cands:
+            return []
 
-        if verify and HAVE_CAPSTONE:
+        if verify:
+            if not HAVE_CAPSTONE:
+                raise RuntimeError(
+                    "Cannot verify PREFETCHW candidates: capstone is not installed. "
+                    "Install capstone before patching this image."
+                )
             verified = _verify(raw, pe, secs, cands)
             if verified:
                 if len(verified) != len(cands):
@@ -194,14 +212,13 @@ def neutralize_prefetchw(data: bytearray, verify: bool = False) -> list:
                         % (len(cands), len(verified), len(cands) - len(verified))
                     )
             else:
-                print("[-] prefetchw verification found nothing; falling back"
-                      " to the byte heuristic.")
-                verified = None
-        elif verify and not HAVE_CAPSTONE:
-            print("[!] capstone is not installed - cannot verify prefetchw"
-                  " candidates.  pip install capstone")
-            verified = None
+                raise ValueError(
+                    "PREFETCHW candidates exist, but none could be verified as "
+                    "instructions; refusing to use the byte heuristic."
+                )
         else:
+            print("[!] PREFETCHW verification explicitly disabled; the legacy "
+                  "byte heuristic can corrupt data or other instructions.")
             verified = None
 
         if verified is None:

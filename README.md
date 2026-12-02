@@ -16,9 +16,9 @@ While this sounds virtually impossible on the surface, the amount of WRMSRs and 
 
 ## Prerequisites
 - Windows 8 or newer
-- If running from source, Python 3.7+ with `pefile`:
+- If running from source, Python 3.7+ with `pefile` and `capstone`:
   ```bash
-  pip install pefile
+  pip install pefile capstone
   ```
 - Windows ADK (Deployment Tools) for `oscdimg.exe`. It will be automatically downloaded if missing.
 - _(If patching Windows 11 and lack SSE4.1)_ A copy of `WindowsCodecs.dll` (64-bit) and `msxml6.dll` (both 64-bit and 32-bit) extracted from Windows 11 23H2 placed into the `blobs/` directory (see *"Why do I need DLLs?"* below). The 32-bit WOW64 variant of msxml6.dll must be renamed to "msxml6_wow64.dll".
