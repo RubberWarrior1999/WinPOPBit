@@ -33,6 +33,27 @@
         </Options>
     </Blob>
 
+    <!-- EFI loaders use the same IA32 NX and image-validation routines. -->
+    <Blob id="winload_boot_efi" action="patch" patcher="winload_nx" enabled="true">
+        <Target>Windows/System32/boot/winload.efi</Target>
+        <Description>Windows 10 x86 UEFI boot loader NX compatibility</Description>
+        <Options>
+            <Option name="patch_nx" value="true" />
+            <Option name="patch_msr_fallback" value="true" />
+            <Option name="patch_ci_filter" value="true" />
+        </Options>
+    </Blob>
+
+    <Blob id="winload_sys32_efi" action="patch" patcher="winload_nx" enabled="true">
+        <Target>Windows/System32/winload.efi</Target>
+        <Description>Windows 10 x86 UEFI system loader NX compatibility</Description>
+        <Options>
+            <Option name="patch_nx" value="true" />
+            <Option name="patch_msr_fallback" value="true" />
+            <Option name="patch_ci_filter" value="true" />
+        </Options>
+    </Blob>
+
     <!-- Windows Boot Loader (winresume): In-place NX bypass and EFER.NXE safety patch -->
     <!-- winresume happens to share a lot of code with winload, so not patching this -->
     <!-- breaks booting if Fast Startup is enabled, or if the user ever hibernates. -->
@@ -79,7 +100,8 @@
     <!-- BCD Store Configuration -->
     <!-- Commands executed against both BIOS (boot\bcd) and UEFI (efi\microsoft\boot\bcd) stores via bcdedit -->
     <Bcd>
-        <Command>/set {bootloadersettings} nx AlwaysOff</Command>
+        <!-- BCD-Template loaders contain explicit nx OptIn, which takes precedence over inherited NX settings. -->
+        <Command>/set {default} nx AlwaysOff</Command>
         <Command>/set {bootloadersettings} nointegritychecks Yes</Command>
         <!---
         <Command>/set {default} debug on</Command>
