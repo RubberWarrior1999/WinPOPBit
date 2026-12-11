@@ -116,6 +116,7 @@ def patch_winload_file(
     output_path: str = None,
     patch_ci_filter: bool = True,
     patch_boot_options: bool = True,
+    verify_prefetchw: bool = False,
     **kwargs,
 ) -> bool:
     """
