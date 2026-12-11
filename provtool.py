@@ -67,8 +67,12 @@ def patch_provtool_file(input_path: str, output_path: str = None, **kwargs) -> b
         output_path = input_path
 
     print(f"[*] Reading provtool binary: {input_path}")
-    with open(input_path, "rb") as f:
-        data = bytearray(f.read())
+    try:
+        with open(input_path, "rb") as f:
+            data = bytearray(f.read())
+    except OSError as error:
+        print(f"[-] Failed to read input file '{input_path}': {error}")
+        return False
 
     try:
         modified_data, success = patch_provtool_bytes(data)

@@ -243,8 +243,12 @@ def patch_kernel_file(
 
     is_debug = debug_loop or enable_debug
     print(f"[*] Reading kernel binary: {input_path}")
-    with open(input_path, "rb") as f:
-        data = bytearray(f.read())
+    try:
+        with open(input_path, "rb") as f:
+            data = bytearray(f.read())
+    except OSError as error:
+        print(f"[-] Failed to read input file '{input_path}': {error}")
+        return False
 
     modified_data, report = patch_kernel_bytes(
         data,

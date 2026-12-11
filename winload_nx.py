@@ -184,8 +184,12 @@ def patch_winload_nx_file(
         output_path = input_path
 
     print(f"[*] Reading winload binary: {input_path}")
-    with open(input_path, "rb") as f:
-        data = bytearray(f.read())
+    try:
+        with open(input_path, "rb") as f:
+            data = bytearray(f.read())
+    except OSError as error:
+        print(f"[-] Failed to read input file '{input_path}': {error}")
+        return False
 
     modified_data, report = patch_winload_nx_bytes(
         data,

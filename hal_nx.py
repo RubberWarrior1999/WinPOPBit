@@ -147,8 +147,12 @@ def patch_hal_nx_file(
         output_path = input_path
 
     print(f"[*] Reading HAL binary: {input_path}")
-    with open(input_path, "rb") as f:
-        data = bytearray(f.read())
+    try:
+        with open(input_path, "rb") as f:
+            data = bytearray(f.read())
+    except OSError as error:
+        print(f"[-] Failed to read input file '{input_path}': {error}")
+        return False
 
     modified_data, report = patch_hal_nx_bytes(
         data, patch_pte=patch_pte, patch_ap_trampoline=patch_ap_trampoline
