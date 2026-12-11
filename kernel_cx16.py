@@ -329,9 +329,9 @@ BUILD_PRESETS = {
 def _build_number(exe_path):
     try:
         import pefile
-        pe = pefile.PE(exe_path)
-        ls = pe.VS_FIXEDFILEINFO[0].FileVersionLS
-        return "%d" % (ls >> 16)          # 18362 etc.
+        with pefile.PE(exe_path) as pe:
+            ls = pe.VS_FIXEDFILEINFO[0].FileVersionLS
+            return "%d" % (ls >> 16)          # 18362 etc.
     except Exception:
         return None
 
@@ -388,15 +388,15 @@ def patch_kernel_cx16_bytes(
             # slots really are caves here before trusting them.
             _okpre = True
             try:
-                _pe0 = pefile.PE(data=bytes(data), fast_load=True)
-                _pe0.data = data
-                _secs0 = _sections(_pe0)
-                for _k in ("shim_rva", "tramp_rva", "lahf_rva"):
-                    _o = _rva2off(_secs0, _pre[_k])
-                    if _o is None or any(b not in (0x00, 0xCC)
-                                         for b in data[_o:_o + 0x60]):
-                        _okpre = False
-                        break
+                with pefile.PE(data=bytes(data), fast_load=True) as _pe0:
+                    _pe0.data = data
+                    _secs0 = _sections(_pe0)
+                    for _k in ("shim_rva", "tramp_rva", "lahf_rva"):
+                        _o = _rva2off(_secs0, _pre[_k])
+                        if _o is None or any(b not in (0x00, 0xCC)
+                                             for b in data[_o:_o + 0x60]):
+                            _okpre = False
+                            break
             except Exception:
                 _okpre = False
             if not _okpre:
