@@ -139,7 +139,11 @@ class KernelInputReadTests(unittest.TestCase):
     def test_success_preserves_binary_input_and_options(self):
         self.assertTrue(self.call_wrapper(verbose=False))
         self.engine.assert_called_once_with(bytearray(self.original), exe_path=str(self.src), verbose=False)
-        self.checksum.assert_called_once_with(str(self.dst))
+        self.checksum.assert_called_once()
+        candidate = pathlib.Path(self.checksum.call_args.args[0])
+        self.assertEqual(candidate.parent, self.root)
+        self.assertNotEqual(candidate, self.dst)
+        self.assertFalse(candidate.exists())
         self.assertEqual(self.src.read_bytes(), self.original)
         self.assertEqual(self.dst.read_bytes(), self.payload)
         self.assertIn("[+] Written:", self.stdout.getvalue())
