@@ -15,8 +15,9 @@ import pefile
 
 import winpopbit
 from src.patchers import kernel_cx16
+from src.patchers import _atomic_output as atomic
 from src.patchers.pe import fix_pe_checksum as real_checksum
-from test_kernel_checksum import synthetic_pe
+from test_patchers_checksum import synthetic_pe
 
 
 REAL_TEMPORARY = tempfile.NamedTemporaryFile
@@ -101,7 +102,7 @@ class KernelAtomicOutputTests(unittest.TestCase):
         return create
 
     def fail_write(self, output=None, **faults):
-        with mock.patch.object(kernel_cx16.tempfile, "NamedTemporaryFile", side_effect=self.temporary_factory(**faults)):
+        with mock.patch.object(atomic.tempfile, "NamedTemporaryFile", side_effect=self.temporary_factory(**faults)):
             self.assertFalse(self.call_wrapper(output))
         self.checksum.assert_not_called()
         self.assertEqual(len(self.writers), 1)
@@ -126,7 +127,7 @@ class KernelAtomicOutputTests(unittest.TestCase):
 
     def test_temporary_creation_denied_preserves_destination(self):
         before = self.destination()
-        with mock.patch.object(kernel_cx16.tempfile, "NamedTemporaryFile", side_effect=PermissionError("denied")):
+        with mock.patch.object(atomic.tempfile, "NamedTemporaryFile", side_effect=PermissionError("denied")):
             self.assertFalse(self.call_wrapper())
         self.assertEqual(self.dst.read_bytes(), before)
         self.checksum.assert_not_called()
@@ -158,7 +159,7 @@ class KernelAtomicOutputTests(unittest.TestCase):
 
     def test_write_sync_failure_preserves_destination(self):
         before = self.destination()
-        with mock.patch.object(kernel_cx16.os, "fsync", side_effect=OSError("sync failed")):
+        with mock.patch.object(atomic.os, "fsync", side_effect=OSError("sync failed")):
             self.assertFalse(self.call_wrapper())
         self.checksum.assert_not_called()
         self.assertEqual(self.dst.read_bytes(), before)
@@ -182,7 +183,7 @@ class KernelAtomicOutputTests(unittest.TestCase):
 
     def test_post_checksum_sync_failure_preserves_destination(self):
         before = self.destination()
-        with mock.patch.object(kernel_cx16.os, "fsync", side_effect=[None, OSError("checksum sync failed")]):
+        with mock.patch.object(atomic.os, "fsync", side_effect=[None, OSError("checksum sync failed")]):
             self.assertFalse(self.call_wrapper())
         self.checksum.assert_called_once()
         self.assertEqual(self.dst.read_bytes(), before)
@@ -190,7 +191,7 @@ class KernelAtomicOutputTests(unittest.TestCase):
 
     def test_publication_failure_preserves_destination(self):
         before = self.destination()
-        with mock.patch.object(kernel_cx16, "commit_staged_output", side_effect=PermissionError("replace denied")):
+        with mock.patch.object(atomic, "commit_staged_output", side_effect=PermissionError("replace denied")):
             self.assertFalse(self.call_wrapper())
         self.checksum.assert_called_once()
         self.assertEqual(self.dst.read_bytes(), before)
@@ -198,7 +199,7 @@ class KernelAtomicOutputTests(unittest.TestCase):
 
     def test_non_os_write_error_propagates_and_cleans_temporary(self):
         before = self.destination()
-        with mock.patch.object(kernel_cx16.tempfile, "NamedTemporaryFile",
+        with mock.patch.object(atomic.tempfile, "NamedTemporaryFile",
                                side_effect=self.temporary_factory(error=RuntimeError("programming error"))):
             with self.assertRaises(RuntimeError):
                 self.call_wrapper()
@@ -207,7 +208,7 @@ class KernelAtomicOutputTests(unittest.TestCase):
 
     def test_interruption_preserves_destination_and_cleans_temporary(self):
         before = self.destination()
-        with mock.patch.object(kernel_cx16.tempfile, "NamedTemporaryFile",
+        with mock.patch.object(atomic.tempfile, "NamedTemporaryFile",
                                side_effect=self.temporary_factory(error=KeyboardInterrupt("simulated interruption"))):
             with self.assertRaises(KeyboardInterrupt):
                 self.call_wrapper()
@@ -220,9 +221,9 @@ class KernelAtomicOutputTests(unittest.TestCase):
             if pathlib.Path(path).name.startswith(".winpopbit-"):
                 raise PermissionError("cleanup denied")
             return REAL_UNLINK(path, *args, **kwargs)
-        with mock.patch.object(kernel_cx16.tempfile, "NamedTemporaryFile",
+        with mock.patch.object(atomic.tempfile, "NamedTemporaryFile",
                                side_effect=self.temporary_factory(error=OSError("write failed"))), \
-             mock.patch.object(kernel_cx16.os, "unlink", side_effect=deny_candidate):
+             mock.patch.object(atomic.os, "unlink", side_effect=deny_candidate):
             self.assertFalse(self.call_wrapper())
         self.assertEqual(self.dst.read_bytes(), before)
         self.assertIn("Could not remove staged output", self.stdout.getvalue())
@@ -259,7 +260,7 @@ class KernelAtomicOutputTests(unittest.TestCase):
     def cli(self, factory):
         argv = ["winpopbit.py", "patch", "kernel_cx16", "-i", str(self.src), "-o", str(self.dst)]
         with mock.patch.object(sys, "argv", argv), \
-             mock.patch.object(kernel_cx16.tempfile, "NamedTemporaryFile", side_effect=factory), \
+             mock.patch.object(atomic.tempfile, "NamedTemporaryFile", side_effect=factory), \
              contextlib.redirect_stdout(self.stdout), self.assertRaises(SystemExit) as result:
             winpopbit.main()
         self.assertEqual(result.exception.code, 1)

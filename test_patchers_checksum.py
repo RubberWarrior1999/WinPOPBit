@@ -3,9 +3,7 @@
 Run: python -m unittest -v test_patchers_checksum
 Only synthetic PE data is written; generated images are never executed.
 
-The baseline winload wrapper has an unrelated unbound verify_prefetchw name.
-The checksum fixture supplies that name explicitly to reach the checksum code.
-This prerequisite and its negative control are documented outside this commit.
+The checksum is updated on a sibling candidate before publishing output.
 """
 
 import contextlib
@@ -69,14 +67,19 @@ class PatchersChecksumTests(unittest.TestCase):
     def fixture(self, case):
         module, _, wrapper_name, engine_name = case
         with contextlib.ExitStack() as stack:
-            # Isolate an existing NameError; this is not part of the checksum fix.
-            if module is winload:
-                stack.enter_context(mock.patch.object(winload, "verify_prefetchw", False, create=True))
             engine = stack.enter_context(mock.patch.object(
                 module, engine_name,
                 side_effect=lambda *args, **kwargs: (bytearray(self.payload), True)))
             stack.enter_context(contextlib.redirect_stdout(self.stdout))
             yield module, getattr(module, wrapper_name), engine
+
+    def assert_candidate_checked(self, checksum, destination):
+        checksum.assert_called_once()
+        candidate = pathlib.Path(checksum.call_args.args[0])
+        self.assertEqual(candidate.parent, self.root)
+        self.assertNotEqual(candidate, destination)
+        self.assertFalse(candidate.exists())
+        self.assertEqual(list(self.root.glob(".winpopbit-*")), [])
 
     def failed_checksum(self, case):
         with self.fixture(case) as (module, wrapper, engine):
@@ -86,14 +89,14 @@ class PatchersChecksumTests(unittest.TestCase):
 
             with mock.patch.object(module, "fix_pe_checksum", side_effect=checksum) as check:
                 self.assertFalse(wrapper(str(self.src), str(self.dst)))
-            check.assert_called_once_with(str(self.dst))
+            self.assert_candidate_checked(check, self.dst)
             engine.assert_called_once()
         text = self.stdout.getvalue()
-        self.assertIn("[-] Failed to update PE checksum:", text)
+        self.assertIn("[-] Failed to update PE checksum for output:", text)
         self.assertIn(str(self.dst), text)
         self.assertNotIn("[+] Written patched binary", text)
         self.assertNotIn("Checksum successfully", text)
-        self.assertEqual(self.dst.read_bytes(), self.payload)
+        self.assertFalse(self.dst.exists())
         self.assertEqual(self.src.read_bytes(), b"synthetic input")
 
     def successful_real_checksum(self, case):
@@ -118,8 +121,8 @@ class PatchersChecksumTests(unittest.TestCase):
         with self.fixture(case) as (module, wrapper, _):
             with mock.patch.object(module, "fix_pe_checksum", return_value=False) as check:
                 self.assertFalse(wrapper(str(self.src)))
-            check.assert_called_once_with(str(self.src))
-        self.assertEqual(self.src.read_bytes(), self.payload)
+            self.assert_candidate_checked(check, self.src)
+        self.assertEqual(self.src.read_bytes(), b"synthetic input")
         self.assertNotIn("[+] Written patched binary", self.stdout.getvalue())
 
     def cli_exit_codes(self, case):
@@ -146,9 +149,9 @@ class PatchersChecksumTests(unittest.TestCase):
     def real_checksum_failure(self, case):
         with self.fixture(case) as (_, wrapper, _):
             self.assertFalse(wrapper(str(self.src), str(self.dst)))
-        self.assertIn("[-] Failed to update PE checksum:", self.stdout.getvalue())
+        self.assertIn("[-] Failed to update PE checksum for output:", self.stdout.getvalue())
         self.assertNotIn("[+] Written patched binary", self.stdout.getvalue())
-        self.assertEqual(self.dst.read_bytes(), self.payload)
+        self.assertFalse(self.dst.exists())
 
 def make_test(case, scenario):
     def test(self):

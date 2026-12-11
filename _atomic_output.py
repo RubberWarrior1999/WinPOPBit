@@ -5,6 +5,7 @@ from ctypes import wintypes
 import errno
 import os
 import stat
+import tempfile
 
 
 def _security_descriptor(path, information):
@@ -95,3 +96,37 @@ def commit_staged_output(staged, destination):
         os.unlink(backup)
     except OSError as error:
         print(f"[!] Output replaced; original backup retained at '{backup}': {error}")
+
+
+def write_staged_output(data, output_path, checksum):
+    """Write/checksum a sibling candidate and publish only after I/O completes."""
+    staged = None
+    try:
+        destination = os.path.abspath(output_path)
+        validate_destination(destination)
+        with tempfile.NamedTemporaryFile(mode="wb", dir=os.path.dirname(destination),
+                                         prefix=".winpopbit-", suffix=".tmp", delete=False) as file:
+            staged = file.name
+            if file.write(data) != len(data):
+                raise OSError("Short write while staging output")
+            file.flush()
+            os.fsync(file.fileno())
+        if not checksum(staged):
+            print(f"[-] Failed to update PE checksum for output: {output_path}")
+            return False
+        with open(staged, "r+b") as file:
+            os.fsync(file.fileno())
+        commit_staged_output(staged, destination)
+        staged = None
+    except OSError as error:
+        print(f"[-] Failed to write output file '{output_path}': {error}")
+        return False
+    finally:
+        if staged is not None:
+            try:
+                os.unlink(staged)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                print(f"[!] Could not remove staged output '{staged}': {error}")
+    return True

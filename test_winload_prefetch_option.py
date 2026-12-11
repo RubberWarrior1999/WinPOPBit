@@ -128,9 +128,10 @@ class WinloadPrefetchOptionTests(unittest.TestCase):
              contextlib.redirect_stdout(self.stdout):
             self.assertFalse(winload.patch_winload_file(
                 str(self.src), str(self.dst), False, False, verify_prefetchw=True))
-        self.assertIn("[-] Failed to update PE checksum:", self.stdout.getvalue())
+        self.assertIn("[-] Failed to update PE checksum for output:", self.stdout.getvalue())
         self.assertNotIn("[+] Written", self.stdout.getvalue())
-        self.assertEqual(self.dst.read_bytes(), self.original)
+        self.assertFalse(self.dst.exists())
+        self.assertEqual(self.src.read_bytes(), self.original)
 
     def test_missing_input_does_not_start_processing(self):
         with mock.patch.object(winload, "neutralize_prefetchw") as prefetch, \

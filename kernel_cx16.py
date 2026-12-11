@@ -1,13 +1,12 @@
 import os
 import struct
-import tempfile
 
 import pefile
 
 from . import cpu_features as _cpu
 from . import offsets as _offsets
 from . import register_patcher
-from ._atomic_output import commit_staged_output, validate_destination
+from ._atomic_output import write_staged_output
 from .pe import fix_pe_checksum
 from .prefetch import neutralize_prefetchw
 
@@ -733,35 +732,8 @@ def patch_kernel_cx16_file(input_path: str, output_path: str, **kwargs) -> bool:
         print(f"[-] Failed to read input file '{input_path}': {error}")
         return False
     data, report = patch_kernel_cx16_bytes(data, exe_path=input_path, **kwargs)
-    staged = None
-    try:
-        destination = os.path.abspath(output_path)
-        validate_destination(destination)
-        with tempfile.NamedTemporaryFile(mode="wb", dir=os.path.dirname(destination),
-                                         prefix=".winpopbit-", suffix=".tmp", delete=False) as f:
-            staged = f.name
-            if f.write(data) != len(data):
-                raise OSError("Short write while staging output")
-            f.flush()
-            os.fsync(f.fileno())
-        if not fix_pe_checksum(staged):
-            print(f"[-] Failed to update PE checksum for output: {output_path}")
-            return False
-        with open(staged, "r+b") as f:
-            os.fsync(f.fileno())
-        commit_staged_output(staged, destination)
-        staged = None
-    except OSError as error:
-        print(f"[-] Failed to write output file '{output_path}': {error}")
+    if not write_staged_output(data, output_path, fix_pe_checksum):
         return False
-    finally:
-        if staged is not None:
-            try:
-                os.unlink(staged)
-            except FileNotFoundError:
-                pass
-            except OSError as error:
-                print(f"[!] Could not remove staged output '{staged}': {error}")
     print(f"[+] Written: {output_path}")
     status = report["lahf_emulation_status"]
     marker = {"installed": "+", "skipped": "*", "failed": "-"}[status]

@@ -2,6 +2,7 @@ import os
 import re
 from . import register_patcher
 from .pe import fix_pe_checksum
+from ._atomic_output import write_staged_output
 
 
 def patch_hal_nx_bytes(
@@ -153,11 +154,7 @@ def patch_hal_nx_file(
         data, patch_pte=patch_pte, patch_ap_trampoline=patch_ap_trampoline
     )
 
-    with open(output_path, "wb") as f:
-        f.write(modified_data)
-
-    if not fix_pe_checksum(output_path):
-        print(f"[-] Failed to update PE checksum: {output_path}")
+    if not write_staged_output(modified_data, output_path, fix_pe_checksum):
         return False
     print(f"[+] Written patched binary to: {output_path}")
     print("[+] Recalculated and updated PE Checksum successfully.")
