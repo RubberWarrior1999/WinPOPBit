@@ -719,11 +719,16 @@ def patch_kernel_cx16_bytes(
 def patch_kernel_cx16_file(input_path: str, output_path: str, **kwargs) -> bool:
     """Write output, but return False if requested LAHF/SAHF routing failed.
 
+    Input read errors return False before patching or opening output.
     Explicit diagnostic opt-outs retain the existing partial-patch result.
     A failed result may still leave a partially patched output for inspection.
     """
-    with open(input_path, "rb") as f:
-        data = bytearray(f.read())
+    try:
+        with open(input_path, "rb") as f:
+            data = bytearray(f.read())
+    except OSError as error:
+        print(f"[-] Failed to read input file '{input_path}': {error}")
+        return False
     data, report = patch_kernel_cx16_bytes(data, exe_path=input_path, **kwargs)
     with open(output_path, "wb") as f:
         f.write(data)
