@@ -46,6 +46,9 @@ class KernelInputReadTests(unittest.TestCase):
         self.original = b"synthetic\0\xffinput"
         self.src.write_bytes(self.original)
         self.payload = b"synthetic patched output"
+        validation = mock.patch.object(kernel_cx16, "validate_pe_input", return_value=True)
+        self.validation = validation.start()
+        self.addCleanup(validation.stop)
         report = dict(lahf_emulation_status="installed", lahf_emulation_reason="test fixture",
                       cpuid_table_patched=False, lax_table_patched=False,
                       prefetchw_sites=0, cx16_sites_patched=0)
@@ -64,6 +67,7 @@ class KernelInputReadTests(unittest.TestCase):
                 str(src or self.src), str(dst or self.dst), **options)
 
     def assert_read_failure(self, path):
+        self.validation.assert_not_called()
         self.engine.assert_not_called()
         self.checksum.assert_not_called()
         self.assertIn("[-] Failed to read input file", self.stdout.getvalue())

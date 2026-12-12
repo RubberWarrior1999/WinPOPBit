@@ -8,6 +8,7 @@ from . import offsets as _offsets
 from . import register_patcher
 from ._atomic_output import write_staged_output
 from .pe import fix_pe_checksum
+from ._pe_input import validate_pe_input
 from .prefetch import neutralize_prefetchw
 
 # Thunk offsets inside each shim blob (see src/asm/*.s).  Two variants exist:
@@ -730,6 +731,8 @@ def patch_kernel_cx16_file(input_path: str, output_path: str, **kwargs) -> bool:
             data = bytearray(f.read())
     except OSError as error:
         print(f"[-] Failed to read input file '{input_path}': {error}")
+        return False
+    if not validate_pe_input(data, input_path):
         return False
     data, report = patch_kernel_cx16_bytes(data, exe_path=input_path, **kwargs)
     if not write_staged_output(data, output_path, fix_pe_checksum):

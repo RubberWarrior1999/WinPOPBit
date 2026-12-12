@@ -55,10 +55,12 @@ class PatchersInputReadTests(unittest.TestCase):
     @contextlib.contextmanager
     def fixture(self, case):
         module, _, wrapper_name, engine_name = case
-        with mock.patch.object(module, engine_name, return_value=(bytearray(self.payload), True)) as engine, \
+        with mock.patch.object(module, "validate_pe_input", return_value=True) as validation, \
+             mock.patch.object(module, engine_name, return_value=(bytearray(self.payload), True)) as engine, \
              mock.patch.object(module, "write_staged_output", return_value=True) as publish, \
              mock.patch.object(module, "fix_pe_checksum") as checksum, \
              contextlib.redirect_stdout(self.stdout):
+            self.validation = validation
             yield getattr(module, wrapper_name), engine, publish, checksum
 
     def assert_preserved(self):
@@ -70,6 +72,7 @@ class PatchersInputReadTests(unittest.TestCase):
             self.assertEqual(reader.close_count, 1)
 
     def assert_no_work(self, engine, publish, checksum):
+        self.validation.assert_not_called()
         engine.assert_not_called()
         publish.assert_not_called()
         checksum.assert_not_called()
@@ -148,6 +151,7 @@ class PatchersInputReadTests(unittest.TestCase):
     def success_binary(self, case):
         with self.fixture(case) as (wrapper, engine, publish, checksum):
             self.assertTrue(wrapper(str(self.src), str(self.dst)))
+            self.validation.assert_called_once_with(bytearray(self.original), str(self.src))
             self.assertEqual(engine.call_args.args[0], bytearray(self.original))
             publish.assert_called_once_with(bytearray(self.payload), str(self.dst), checksum)
             checksum.assert_not_called()

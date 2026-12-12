@@ -51,6 +51,9 @@ class KernelChecksumTests(unittest.TestCase):
         self.dst = self.root / "output.exe"
         self.src.write_bytes(b"synthetic input")
         self.payload = b"synthetic patched output"
+        validation = mock.patch.object(kernel_cx16, "validate_pe_input", return_value=True)
+        validation.start()
+        self.addCleanup(validation.stop)
         self.report = dict(
             cpuid_table_patched=True, lax_table_patched=False,
             prefetchw_sites=0, cx16_sites_patched=0,

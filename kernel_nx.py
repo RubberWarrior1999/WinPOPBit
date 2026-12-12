@@ -3,6 +3,7 @@ import re
 import struct
 from . import register_patcher
 from .pe import fix_pe_checksum
+from ._pe_input import validate_pe_input
 from ._atomic_output import write_staged_output
 
 
@@ -262,6 +263,8 @@ def patch_kernel_nx_file(
             data = bytearray(f.read())
     except OSError as error:
         print(f"[-] Failed to read input file '{input_path}': {error}")
+        return False
+    if not validate_pe_input(data, input_path):
         return False
 
     modified_data, report = patch_kernel_nx_bytes(data, patch_nx, is_debug)

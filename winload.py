@@ -2,6 +2,7 @@ import os
 import re
 from . import register_patcher
 from .pe import fix_pe_checksum
+from ._pe_input import validate_pe_input
 from ._atomic_output import write_staged_output
 from .prefetch import neutralize_prefetchw
 
@@ -138,6 +139,8 @@ def patch_winload_file(
             data = bytearray(f.read())
     except OSError as error:
         print(f"[-] Failed to read input file '{input_path}': {error}")
+        return False
+    if not validate_pe_input(data, input_path):
         return False
 
     modified_data, report = patch_winload_bytes(

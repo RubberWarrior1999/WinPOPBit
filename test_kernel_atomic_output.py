@@ -59,6 +59,9 @@ class KernelAtomicOutputTests(unittest.TestCase):
         self.original = b"synthetic\0\xffinput"
         self.src.write_bytes(self.original)
         self.payload = b"complete\0\xffcandidate"
+        validation = mock.patch.object(kernel_cx16, "validate_pe_input", return_value=True)
+        validation.start()
+        self.addCleanup(validation.stop)
         self.report = dict(lahf_emulation_status="installed", lahf_emulation_reason="fixture",
                            cpuid_table_patched=False, lax_table_patched=False,
                            prefetchw_sites=0, cx16_sites_patched=0)

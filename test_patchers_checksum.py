@@ -67,6 +67,7 @@ class PatchersChecksumTests(unittest.TestCase):
     def fixture(self, case):
         module, _, wrapper_name, engine_name = case
         with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(module, "validate_pe_input", return_value=True))
             engine = stack.enter_context(mock.patch.object(
                 module, engine_name,
                 side_effect=lambda *args, **kwargs: (bytearray(self.payload), True)))

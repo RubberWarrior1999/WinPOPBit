@@ -57,7 +57,8 @@ class PatchersSafeOutputTests(unittest.TestCase):
     @contextlib.contextmanager
     def fixture(self, case):
         module, _, wrapper_name, engine_name = case
-        with mock.patch.object(module, engine_name, return_value=(bytearray(self.payload), True)) as engine, \
+        with mock.patch.object(module, "validate_pe_input", return_value=True), \
+             mock.patch.object(module, engine_name, return_value=(bytearray(self.payload), True)) as engine, \
              mock.patch.object(module, "fix_pe_checksum", side_effect=self.check_candidate) as checksum, \
              contextlib.redirect_stdout(self.stdout):
             yield getattr(module, wrapper_name), engine, checksum
