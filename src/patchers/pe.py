@@ -48,10 +48,9 @@ def fix_pe_checksum(file_path: str) -> bool:
 
     # Fallback using pefile library if imagehlp is unavailable
     try:
-        pe = pefile.PE(file_path)
-        pe.OPTIONAL_HEADER.CheckSum = pe.generate_checksum()
-        pe.write(file_path)
-        pe.close()
+        with pefile.PE(file_path) as pe:
+            pe.OPTIONAL_HEADER.CheckSum = pe.generate_checksum()
+            pe.write(file_path)
         return True
     except Exception as e:
         print(f"[-] Failed to update PE CheckSum: {e}")
