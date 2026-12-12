@@ -183,6 +183,12 @@ class WrapperPEValidationTests(unittest.TestCase):
 
     def accepted(self, case, is64):
         data = make_pe(is64)
+        x64_only = {"kernel_cx16", "kernel_sse42", "winload"}
+        compatible = case[1] == "provtool_exit" or is64 == (case[1] in x64_only)
+        if not compatible:
+            self.rejected(case, data)
+            self.assertIn("Incompatible PE architecture", self.stdout.getvalue())
+            return
         with self.fixture(case, data) as (wrapper, engine, publish, checksum):
             self.assertTrue(wrapper(str(self.src), str(self.dst)))
             self.assertEqual(engine.call_args.args[0], bytearray(data))
@@ -221,7 +227,7 @@ for case in CASES:
     for name, data in INVALID.items():
         setattr(WrapperPEValidationTests, "test_" + case[1] + "_rejects_" + name, make_wrapper_test(case, "rejected", data))
     for is64 in (False, True):
-        setattr(WrapperPEValidationTests, "test_" + case[1] + "_accepts_" + ("pe32_plus" if is64 else "pe32"),
+        setattr(WrapperPEValidationTests, "test_" + case[1] + "_checks_policy_for_" + ("pe32_plus" if is64 else "pe32"),
                 make_wrapper_test(case, "accepted", is64))
     for name in ("empty", "plain_data", "truncated_raw_section"):
         setattr(WrapperPEValidationTests, "test_" + case[1] + "_cli_rejects_" + name,

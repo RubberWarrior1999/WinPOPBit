@@ -732,7 +732,7 @@ def patch_kernel_cx16_file(input_path: str, output_path: str, **kwargs) -> bool:
     except OSError as error:
         print(f"[-] Failed to read input file '{input_path}': {error}")
         return False
-    if not validate_pe_input(data, input_path):
+    if not validate_pe_input(data, input_path, patcher="kernel_cx16"):
         return False
     data, report = patch_kernel_cx16_bytes(data, exe_path=input_path, **kwargs)
     if not write_staged_output(data, output_path, fix_pe_checksum):

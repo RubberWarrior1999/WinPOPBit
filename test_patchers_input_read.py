@@ -151,7 +151,7 @@ class PatchersInputReadTests(unittest.TestCase):
     def success_binary(self, case):
         with self.fixture(case) as (wrapper, engine, publish, checksum):
             self.assertTrue(wrapper(str(self.src), str(self.dst)))
-            self.validation.assert_called_once_with(bytearray(self.original), str(self.src))
+            self.validation.assert_called_once_with(bytearray(self.original), str(self.src), patcher=case[1])
             self.assertEqual(engine.call_args.args[0], bytearray(self.original))
             publish.assert_called_once_with(bytearray(self.payload), str(self.dst), checksum)
             checksum.assert_not_called()

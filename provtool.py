@@ -74,7 +74,7 @@ def patch_provtool_file(input_path: str, output_path: str = None, **kwargs) -> b
     except OSError as error:
         print(f"[-] Failed to read input file '{input_path}': {error}")
         return False
-    if not validate_pe_input(data, input_path):
+    if not validate_pe_input(data, input_path, patcher="provtool_exit"):
         return False
 
     try:

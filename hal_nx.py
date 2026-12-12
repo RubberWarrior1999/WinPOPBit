@@ -154,7 +154,7 @@ def patch_hal_nx_file(
     except OSError as error:
         print(f"[-] Failed to read input file '{input_path}': {error}")
         return False
-    if not validate_pe_input(data, input_path):
+    if not validate_pe_input(data, input_path, patcher="hal_nx"):
         return False
 
     modified_data, report = patch_hal_nx_bytes(

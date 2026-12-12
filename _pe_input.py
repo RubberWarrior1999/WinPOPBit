@@ -1,14 +1,31 @@
-"""Basic on-disk PE32/PE32+ structure checks before any patching begins."""
+"""On-disk PE structure and optional patcher architecture checks before any patching begins."""
 
 import pefile
 
 
-def validate_pe_input(data, input_path):
+# Match Machine and optional-header Magic together: PE32+ alone is not x64.
+_ARCHITECTURES = {"x86": (0x14C, 0x10B), "x64": (0x8664, 0x20B)}
+_PATCHER_ARCHITECTURES = {
+    "kernel_cx16": ("x64",),
+    "kernel_sse42": ("x64",),
+    "winload": ("x64",),
+    "kernel_nx": ("x86",),
+    "hal_nx": ("x86",),
+    "winload_nx": ("x86",),
+    "provtool_exit": ("x86", "x64"),
+}
+
+
+def validate_pe_input(data, input_path, *, patcher=None):
     """Check headers and declared raw ranges without changing input bytes.
 
+    If patcher is supplied, also require its supported Machine/Magic pair.
+    Omitting it preserves the structural-only API. Unknown patchers are errors.
     This is not signature verification, target-build identification or full
     Windows-loader validation. Parser warnings are not treated as fatal.
     """
+    if patcher is not None and patcher not in _PATCHER_ARCHITECTURES:
+        raise ValueError(f"Unknown PE architecture policy: {patcher!r}")
     try:
         with pefile.PE(data=bytes(data), fast_load=True) as image:
             optional_start = image.DOS_HEADER.e_lfanew + 24
@@ -33,6 +50,15 @@ def validate_pe_input(data, input_path):
             for section in image.sections:
                 if section.SizeOfRawData and section.PointerToRawData + section.SizeOfRawData > len(data):
                     raise pefile.PEFormatError("Section raw data extends beyond the file")
+            if patcher is not None:
+                expected = _PATCHER_ARCHITECTURES[patcher]
+                pair = (image.FILE_HEADER.Machine, image.OPTIONAL_HEADER.Magic)
+                if pair not in tuple(_ARCHITECTURES[name] for name in expected):
+                    raise pefile.PEFormatError(
+                        f"Incompatible PE architecture for {patcher}: "
+                        f"Machine=0x{pair[0]:04X}, Magic=0x{pair[1]:04X}; "
+                        f"expected {' or '.join(expected)}"
+                    )
     except pefile.PEFormatError as error:
         print(f"[-] Invalid PE input '{input_path}': {error}")
         return False
