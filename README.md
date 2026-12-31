@@ -1,3 +1,10 @@
+> **Research only - not for production.** This branch preserves the arbitrary
+> CPUID-vendor experiment separately from the known-vendor backport in
+> [PR #54](https://github.com/Smu1zel/WinPOPBit/pull/54). Arbitrary strings
+> are routed through existing VIA initialization paths whose hardware
+> assumptions have not been qualified for unknown processors. Retained
+> routine/static tests do not establish full Windows or hardware compatibility.
+
 # WinPOPBit (formerly POP4.2)
 > [!IMPORTANT]
 > This is the only official repository I distribute official WinPOPBit binaries on. If you see a link to a Dropbox or otherwise, these are unofficial, [likely malicious files](https://www.virustotal.com/gui/file/de16f806b34b5dc8725b208b1aa642458cda34b611f916554672671b8f6a6856/detection) made to impersonate me. Do **not** run these—I do not endorse them! 
